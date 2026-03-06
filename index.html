@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AudioSplice — Trim, Mix & Export</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
+<style>
+:root {
+  --bg:      #0b0b0b;
+  --surface: #141414;
+  --panel:   #1a1a1a;
+  --border:  #2a2a2a;
+  --border2: #383838;
+  --amber:   #f5a623;
+  --amber-g: rgba(245,166,35,0.18);
+  --amber-s: rgba(245,166,35,0.07);
+  --green:   #3dd68c;
+  --red:     #ff5f57;
+  --text:    #ddd8ce;
+  --text2:   #888480;
+  --muted:   #505050;
+  --mono:    'Share Tech Mono', monospace;
+  --sans:    'Barlow', sans-serif;
+}
+*,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
+html { scroll-behavior:smooth; }
+body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; }
+
+/* ── HEADER ── */
+header {
+  background:var(--surface); border-bottom:1px solid var(--border);
+  height:56px; padding:0 1.5rem;
+  display:flex; align-items:center; justify-content:space-between;
+  position:sticky; top:0; z-index:100;
+}
+.logo { display:flex; align-items:center; gap:.55rem; }
+.bars { display:flex; align-items:flex-end; gap:2px; height:18px; }
+.bars b { width:3px; background:var(--amber); border-radius:1px; animation:eq 1.5s ease-in-out infinite; }
+.bars b:nth-child(1){height:55%;animation-delay:0s}
+.bars b:nth-child(2){height:100%;animation-delay:.22s}
+.bars b:nth-child(3){height:65%;animation-delay:.44s}
+.bars b:nth-child(4){height:38%;animation-delay:.11s}
+@keyframes eq{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.25)}}
+.logo-name { font-weight:900; font-size:1.1rem; letter-spacing:-.02em; }
+.logo-name em { color:var(--amber); font-style:normal; }
+.hbadge { font-family:var(--mono); font-size:.58rem; color:var(--muted); border:1px solid var(--border2); padding:.18rem .5rem; border-radius:3px; letter-spacing:.1em; }
+
+/* ── HERO ── */
+.hero { text-align:center; padding:2.5rem 1rem 1.8rem; position:relative; overflow:hidden; }
+.hero::before { content:''; position:absolute; top:0; left:50%; transform:translateX(-50%); width:500px; height:140px; background:radial-gradient(ellipse,var(--amber-s),transparent 70%); pointer-events:none; }
+.hero h1 { font-size:clamp(1.7rem,4vw,2.7rem); font-weight:900; line-height:1.05; margin-bottom:.5rem; }
+.hero h1 em { color:var(--amber); font-style:normal; }
+.hero p { color:var(--text2); font-size:.92rem; font-weight:300; max-width:400px; margin:0 auto 1.2rem; line-height:1.65; }
+.steps { display:flex; justify-content:center; align-items:center; gap:.8rem; flex-wrap:wrap; }
+.step { font-family:var(--mono); font-size:.66rem; color:var(--text2); display:flex; align-items:center; gap:.35rem; }
+.step-n { width:18px; height:18px; border-radius:50%; border:1px solid #9b6a15; color:var(--amber); display:flex; align-items:center; justify-content:center; font-size:.58rem; }
+.arr { color:var(--muted); }
+
+/* ── LAYOUT ── */
+main { max-width:820px; margin:0 auto; padding:0 1rem 5rem; }
+.slabel { font-family:var(--mono); font-size:.6rem; color:var(--amber); letter-spacing:.2em; text-transform:uppercase; display:flex; align-items:center; gap:.5rem; margin:1.8rem 0 .8rem; }
+.slabel::after { content:''; flex:1; height:1px; background:var(--border); }
+
+/* ── DROP ZONE ── */
+#dz { border:2px dashed var(--border2); border-radius:8px; padding:2rem; text-align:center; cursor:pointer; background:var(--surface); position:relative; transition:border-color .2s,background .2s; }
+#dz:hover,#dz.over { border-color:var(--amber); background:var(--amber-s); }
+#dz input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; height:100%; }
+.dz-icon { font-size:1.8rem; margin-bottom:.4rem; }
+.dz-title { font-weight:700; font-size:.92rem; margin-bottom:.2rem; }
+.dz-sub { font-size:.78rem; color:var(--text2); font-family:var(--mono); }
+.dz-note { margin-top:.35rem; font-size:.62rem; color:var(--muted); font-family:var(--mono); letter-spacing:.1em; }
+
+/* ── TRACK CARDS ── */
+#tracks { display:flex; flex-direction:column; gap:.6rem; }
+
+/* IMPORTANT: no overflow:hidden on .card — clips the timeline handles */
+.card { background:var(--panel); border:1px solid var(--border); border-radius:7px; }
+.card-top { display:grid; grid-template-columns:32px 1fr auto auto; align-items:center; gap:.65rem; padding:.65rem .9rem; }
+.tnum { font-family:var(--mono); font-size:.78rem; color:var(--amber); background:var(--surface); border:1px solid var(--border); border-radius:4px; width:32px; height:32px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.tinfo { overflow:hidden; }
+.tname { font-weight:600; font-size:.86rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tmeta { font-family:var(--mono); font-size:.63rem; color:var(--muted); margin-top:2px; }
+.nbadge { font-family:var(--mono); font-size:.6rem; padding:.15rem .4rem; border-radius:3px; border:1px solid var(--border2); color:var(--text2); white-space:nowrap; }
+.nbadge.on { border-color:var(--green); color:var(--green); background:rgba(61,214,140,.06); }
+.rm-btn { background:none; border:none; cursor:pointer; color:var(--muted); font-size:.9rem; padding:.2rem .3rem; border-radius:3px; transition:color .15s; }
+.rm-btn:hover { color:var(--red); }
+
+/* ── TIMELINE ── */
+.card-trim { padding:.65rem .9rem .8rem; border-top:1px solid var(--border); }
+
+/*
+  Architecture:
+  .tl-scene  — relatively positioned wrapper, same width as the card-trim padding box
+               overflow:visible so handles (which poke out top/bottom) are seen
+  .tl-track  — the visible bar (waveform + masks + amber fill)
+               overflow:hidden clips visual content to the bar
+  .tl-handle — absolutely positioned inside .tl-scene, left:X%, centred with margin-left:-8px
+*/
+.tl-scene {
+  position: relative;
+  height: 44px;
+  margin-bottom: .65rem;
+  /* do NOT set overflow hidden here */
+}
+
+.tl-track {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;     /* clips waveform/masks inside the bar */
+  cursor: crosshair;
+}
+
+/* Waveform bars */
+.tl-wave {
+  position: absolute; inset: 0;
+  display: flex; align-items: flex-end; gap:1px; padding:3px 2px;
+  pointer-events:none; z-index:0;
+}
+.tl-wave span { flex:1; border-radius:1px; min-width:1px; }
+
+/* Dark mask: trimmed-out left region */
+.tl-ml { position:absolute; top:0; bottom:0; left:0; background:rgba(8,8,8,.75); pointer-events:none; z-index:1; }
+/* Dark mask: trimmed-out right region */
+.tl-mr { position:absolute; top:0; bottom:0; right:0; background:rgba(8,8,8,.75); pointer-events:none; z-index:1; }
+/* Amber highlight: selected region */
+.tl-sel { position:absolute; top:0; bottom:0; background:var(--amber-g); pointer-events:none; z-index:2; }
+
+/* Draggable handles — live in .tl-scene, NOT inside .tl-track */
+.tl-h {
+  position: absolute;
+  top: -5px;           /* extend 5px above the bar */
+  bottom: -5px;        /* extend 5px below the bar */
+  width: 16px;
+  margin-left: -8px;   /* centre on the left: value */
+  z-index: 20;
+  cursor: ew-resize;
+  display: flex; align-items: center; justify-content: center;
+}
+.tl-h::after {
+  content: '';
+  width: 3px;
+  height: 100%;
+  background: var(--amber);
+  border-radius: 2px;
+  box-shadow: 0 0 6px rgba(245,166,35,.5);
+  transition: background .12s, width .12s;
+}
+.tl-h:hover::after, .tl-h.active::after {
+  background: #ffc04a;
+  width: 4px;
+}
+
+/* Time input row */
+.time-row { display:flex; align-items:center; gap:.4rem; font-family:var(--mono); font-size:.74rem; }
+.tlabel { color:var(--muted); font-size:.6rem; letter-spacing:.06em; }
+.tinput {
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:4px; padding:.28rem .45rem;
+  font-family:var(--mono); font-size:.74rem; color:var(--text);
+  width:76px; text-align:center; transition:border-color .2s;
+}
+.tinput:focus { outline:none; border-color:var(--amber); }
+.tsep { color:var(--muted); }
+.tdur { margin-left:auto; font-size:.68rem; color:var(--text2); white-space:nowrap; }
+.tdur strong { color:var(--amber); }
+
+/* ── NORM TOGGLE ── */
+.norm-row { display:flex; align-items:center; gap:.5rem; padding:.48rem .9rem .55rem; border-top:1px solid var(--border); font-size:.76rem; color:var(--text2); }
+.tog { position:relative; width:30px; height:16px; flex-shrink:0; }
+.tog input { opacity:0; width:0; height:0; }
+.tog-sl { position:absolute; inset:0; background:var(--border2); border-radius:16px; cursor:pointer; transition:background .2s; }
+.tog-sl::after { content:''; position:absolute; width:10px; height:10px; left:3px; top:3px; background:var(--text2); border-radius:50%; transition:transform .2s,background .2s; }
+.tog input:checked+.tog-sl { background:rgba(61,214,140,.28); }
+.tog input:checked+.tog-sl::after { transform:translateX(14px); background:var(--green); }
+
+/* ── PLAYBACK ROW ── */
+.play-row {
+  display: flex; align-items: center; gap: .6rem;
+  padding: .5rem .9rem .55rem; border-top: 1px solid var(--border);
+}
+.btn-play {
+  background: none; border: 1px solid var(--border2);
+  border-radius: 50%; width: 30px; height: 30px; flex-shrink: 0;
+  cursor: pointer; color: var(--amber); font-size: .75rem;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.btn-play:hover { background: var(--amber-s); border-color: var(--amber); }
+.btn-play.playing {
+  background: var(--amber-g); border-color: var(--amber);
+  box-shadow: 0 0 10px rgba(245,166,35,.3);
+  color: #ffc04a;
+}
+/* scrubber track */
+.play-bar-wrap {
+  flex: 1; height: 4px; background: var(--border2);
+  border-radius: 4px; position: relative; cursor: pointer;
+  overflow: hidden;
+}
+.play-bar-fill {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  background: var(--amber); border-radius: 4px;
+  width: 0%; pointer-events: none;
+  transition: width .1s linear;
+}
+.play-time {
+  font-family: var(--mono); font-size: .62rem; color: var(--muted);
+  white-space: nowrap; min-width: 80px; text-align: right;
+}
+/* card border pulse while playing */
+.card.playing { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber-g); }
+
+/* ── ORDER LIST ── */
+#order-list { display:flex; flex-direction:column; gap:.35rem; }
+.oitem { background:var(--panel); border:1px solid var(--border); border-radius:5px; padding:.48rem .75rem; display:flex; align-items:center; gap:.65rem; cursor:grab; user-select:none; transition:border-color .15s,background .15s; }
+.oitem:active { cursor:grabbing; }
+.oitem.dragging { opacity:.3; }
+.oitem.over { border-color:var(--amber); background:var(--amber-s); }
+.ohandle { color:var(--muted); font-size:.9rem; }
+.onum { font-family:var(--mono); color:var(--amber); font-size:.73rem; width:14px; flex-shrink:0; }
+.oname { flex:1; font-family:var(--mono); font-size:.72rem; color:var(--text2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.orange { font-family:var(--mono); font-size:.63rem; color:var(--muted); white-space:nowrap; }
+
+/* ── PROCESS BAR ── */
+.pbar { background:var(--panel); border:1px solid var(--border); border-radius:7px; padding:1rem 1.3rem; display:flex; align-items:center; gap:1rem; flex-wrap:wrap; }
+.pbar-info { flex:1; }
+.pbar-title { font-weight:600; font-size:.84rem; margin-bottom:.1rem; }
+.pbar-sub { font-family:var(--mono); font-size:.68rem; color:var(--text2); }
+.btn-go { background:var(--amber); color:#0b0b0b; font-family:var(--sans); font-weight:700; font-size:.86rem; border:none; border-radius:5px; padding:.6rem 1.4rem; cursor:pointer; white-space:nowrap; display:flex; align-items:center; gap:.4rem; transition:background .15s,box-shadow .15s,transform .1s; }
+.btn-go:hover:not(:disabled) { background:#ffbb44; box-shadow:0 0 18px var(--amber-g); }
+.btn-go:active:not(:disabled) { transform:scale(.98); }
+.btn-go:disabled { opacity:.35; cursor:not-allowed; }
+
+/* ── PROGRESS ── */
+#prog-sec { margin-top:1rem; background:var(--panel); border:1px solid var(--border); border-radius:7px; padding:1rem 1.3rem; display:none; }
+#prog-sec.vis { display:block; }
+.logarea { font-family:var(--mono); font-size:.68rem; color:var(--text2); line-height:2; margin-bottom:.7rem; min-height:48px; max-height:160px; overflow-y:auto; }
+.ll { display:flex; gap:.5rem; align-items:baseline; }
+.ld { flex-shrink:0; }
+.ld.done{color:var(--green)} .ld.err{color:var(--red)} .ld.spin{color:var(--amber)}
+.pbw { background:var(--surface); border-radius:3px; height:4px; overflow:hidden; margin-bottom:.4rem; }
+.pb { height:100%; background:var(--amber); border-radius:3px; transition:width .3s ease; width:0; }
+.pblabels { font-family:var(--mono); font-size:.63rem; color:var(--muted); display:flex; justify-content:space-between; }
+
+/* ── DOWNLOAD ── */
+#dl-sec { margin-top:1rem; background:var(--panel); border:1px solid var(--green); border-radius:7px; padding:1rem 1.3rem; display:none; align-items:center; gap:1rem; box-shadow:0 0 24px rgba(61,214,140,.05); }
+#dl-sec.vis { display:flex; }
+.dl-icon { font-size:1.8rem; }
+.dl-info { flex:1; }
+.dl-title { font-weight:700; font-size:.9rem; color:var(--green); margin-bottom:.15rem; }
+.dl-meta { font-family:var(--mono); font-size:.65rem; color:var(--text2); }
+.btn-dl { background:var(--green); color:#0b0b0b; font-family:var(--sans); font-weight:700; font-size:.83rem; border:none; border-radius:5px; padding:.55rem 1.2rem; cursor:pointer; text-decoration:none; display:flex; align-items:center; gap:.35rem; transition:background .15s,box-shadow .15s; white-space:nowrap; }
+.btn-dl:hover { background:#55eaa0; box-shadow:0 0 16px rgba(61,214,140,.2); }
+.dl-name-row { display:flex; align-items:center; gap:.5rem; margin-top:.5rem; }
+.dl-name-label { font-family:var(--mono); font-size:.6rem; color:var(--muted); letter-spacing:.08em; white-space:nowrap; }
+.dl-name-input {
+  flex:1; background:var(--surface); border:1px solid var(--border2);
+  border-radius:4px; padding:.28rem .55rem;
+  font-family:var(--mono); font-size:.72rem; color:var(--text);
+  min-width:0; transition:border-color .2s;
+}
+.dl-name-input:focus { outline:none; border-color:var(--green); }
+.dl-name-ext { font-family:var(--mono); font-size:.7rem; color:var(--muted); white-space:nowrap; }
+
+footer { text-align:center; padding:1.5rem 1rem; font-family:var(--mono); font-size:.62rem; color:var(--muted); border-top:1px solid var(--border); margin-top:2.5rem; }
+
+@media(max-width:560px){
+  .card-top{grid-template-columns:28px 1fr auto auto}
+  .nbadge{display:none}
+  .pbar{flex-direction:column;align-items:stretch}
+  .btn-go{justify-content:center}
+  #dl-sec{flex-direction:column}
+  .time-row{flex-wrap:wrap}
+  .tdur{width:100%;margin-left:0;margin-top:.2rem}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="bars"><b></b><b></b><b></b><b></b></div>
+    <div class="logo-name">Audio<em>Splice</em></div>
+  </div>
+  <div class="hbadge">100% BROWSER · NO UPLOADS</div>
+</header>
+
+<div class="hero">
+  <h1>Trim, Mix &amp; <em>Export</em><br>in Your Browser</h1>
+  <p>Upload up to 10 MP3s, set trim points, reorder tracks, and download a single merged MP3. Nothing leaves your device.</p>
+  <div class="steps">
+    <div class="step"><span class="step-n">1</span>Upload</div><span class="arr">→</span>
+    <div class="step"><span class="step-n">2</span>Trim</div><span class="arr">→</span>
+    <div class="step"><span class="step-n">3</span>Reorder</div><span class="arr">→</span>
+    <div class="step"><span class="step-n">4</span>Download MP3</div>
+  </div>
+</div>
+
+<main>
+  <div class="slabel">01 — Upload Tracks</div>
+  <div id="dz">
+    <input type="file" id="fi" accept="audio/mpeg,audio/mp3,.mp3" multiple>
+    <div class="dz-icon">🎵</div>
+    <div class="dz-title">Drop MP3 files here or click to browse</div>
+    <div class="dz-sub">audio/mpeg · .mp3</div>
+    <div class="dz-note">MAX 10 TRACKS · FILES STAY ON YOUR DEVICE</div>
+  </div>
+
+  <div class="slabel" id="lbl2" style="display:none">02 — Trim Tracks</div>
+  <div id="tracks"></div>
+
+  <div id="ord-sec" style="display:none">
+    <div class="slabel">03 — Merge Order <span style="color:var(--muted);font-size:.56rem;font-weight:400;letter-spacing:.03em">(drag to reorder)</span></div>
+    <div id="order-list"></div>
+  </div>
+
+  <div id="proc-sec" style="display:none">
+    <div class="slabel">04 — Process &amp; Export</div>
+    <div class="pbar">
+      <div class="pbar-info">
+        <div class="pbar-title">Ready to build your mix</div>
+        <div class="pbar-sub" id="proc-sub">Add tracks above to begin</div>
+      </div>
+      <button class="btn-go" id="btn-go" disabled onclick="startProcessing()">⚙&nbsp;Process &amp; Merge</button>
+    </div>
+  </div>
+
+  <div id="prog-sec">
+    <div class="logarea" id="logarea"></div>
+    <div class="pbw"><div class="pb" id="pb"></div></div>
+    <div class="pblabels"><span id="pb-step">Initialising…</span><span id="pb-pct">0%</span></div>
+  </div>
+
+  <div id="dl-sec">
+    <div class="dl-icon">🎧</div>
+    <div class="dl-info">
+      <div class="dl-title">Your mix is ready!</div>
+      <div class="dl-meta" id="dl-meta">—</div>
+      <div class="dl-name-row">
+        <span class="dl-name-label">FILENAME</span>
+        <input class="dl-name-input" id="dl-name" value="audiosplice_mix" spellcheck="false" autocomplete="off">
+        <span class="dl-name-ext">.mp3</span>
+      </div>
+    </div>
+    <a class="btn-dl" id="dl-link" download="audiosplice_mix.mp3">⬇&nbsp;Download MP3</a>
+  </div>
+</main>
+
+<footer>AudioSplice · Web Audio API + lame.js · No server · No account · No tracking
+  <br><br>Made with ❤️ by <a href="https://github.com/satya-nishanth" target="_blank" rel="noopener" style="color:var(--amber);text-decoration:none;border-bottom:1px solid var(--amber-dim);padding-bottom:1px;transition:color .15s;" onmouseover="this.style.color='#ffc04a'" onmouseout="this.style.color='var(--amber)'">satya-nishanth</a></footer>
+
+<script>
+'use strict';
+
+// ────────────────────────────────────────
+//  STATE
+// ────────────────────────────────────────
+const MAX_TRACKS = 10;
+let tracks   = [];   // { id, file, name, duration, startSec, endSec, normalize }
+let orderIds = [];
+let dragSrc  = null;
+
+// ────────────────────────────────────────
+//  HELPERS
+// ────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+// Seconds (float) → "M:SS.s"  e.g. 74.3 → "1:14.3"
+function fmtSec(s) {
+  if (!isFinite(s) || s < 0) s = 0;
+  const m  = Math.floor(s / 60);
+  const r  = s % 60;
+  const rs = r.toFixed(1);
+  return m + ':' + (r < 10 ? '0' : '') + rs;
+}
+
+// "M:SS.s" / "M:SS" / "MM:SS" → float seconds, or null on bad input
+function parseSec(str) {
+  const clean = String(str).trim();
+  // Accept  digits : digits  with optional decimal part
+  const m = clean.match(/^(\d{1,3}):(\d{1,2}(?:\.\d*)?)$/);
+  if (!m) return null;
+  const v = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
+  return isFinite(v) ? v : null;
+}
+
+// HTML-escape
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+
+// Load audio file and return its real duration in seconds.
+// Uses AudioContext.decodeAudioData so it works even if the HTML5 Audio
+// element can't determine duration from the stream header (common with CBR MP3).
+async function getRealDuration(file) {
+  try {
+    const AC  = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    const ab  = await file.arrayBuffer();
+    const buf = await ctx.decodeAudioData(ab);
+    ctx.close();
+    return buf.duration;
+  } catch (e) {
+    // Fallback: HTML5 Audio (less reliable for some MP3s)
+    return new Promise(res => {
+      const url = URL.createObjectURL(file);
+      const a   = new Audio();
+      a.onloadedmetadata = () => { URL.revokeObjectURL(url); res(isFinite(a.duration) ? a.duration : 0); };
+      a.onerror = () => { URL.revokeObjectURL(url); res(0); };
+      a.src = url;
+    });
+  }
+}
+
+// ────────────────────────────────────────
+//  FILE INPUT
+// ────────────────────────────────────────
+const dzEl = document.getElementById('dz');
+const fiEl = document.getElementById('fi');
+
+dzEl.addEventListener('dragover',  e => { e.preventDefault(); dzEl.classList.add('over'); });
+dzEl.addEventListener('dragleave', () => dzEl.classList.remove('over'));
+dzEl.addEventListener('drop',  e => { e.preventDefault(); dzEl.classList.remove('over'); handleFiles([...e.dataTransfer.files]); });
+fiEl.addEventListener('change', e => { handleFiles([...e.target.files]); e.target.value = ''; });
+
+async function handleFiles(files) {
+  const mp3s  = files.filter(f => f.type === 'audio/mpeg' || f.name.toLowerCase().endsWith('.mp3'));
+  const slots = MAX_TRACKS - tracks.length;
+  if (!mp3s.length) return;
+  if (slots <= 0)   { alert('Maximum 10 tracks already loaded.'); return; }
+
+  for (const file of mp3s.slice(0, slots)) {
+    // Show card immediately with a loading state
+    const id = uid();
+    tracks.push({ id, file, name: file.name.replace(/\.mp3$/i, ''), duration: 0, startSec: 0, endSec: 0, normalize: true, loading: true });
+    orderIds.push(id);
+  }
+  renderAll();
+
+  // Now resolve durations asynchronously and update each card
+  for (const t of tracks.filter(x => x.loading)) {
+    t.duration = await getRealDuration(t.file);
+    t.endSec   = t.duration;
+    t.loading  = false;
+    // Update the card's meta line and reset timeline
+    const metaEl = document.getElementById('meta-' + t.id);
+    if (metaEl) metaEl.textContent = fmtSec(t.duration) + ' total · ' + esc(t.file.name);
+    updateTL(t.id);
+  }
+  updateProcBar();
+}
+
+// ────────────────────────────────────────
+//  RENDER ALL
+// ────────────────────────────────────────
+function renderAll() {
+  renderTracks();
+  renderOrder();
+  updateProcBar();
+  const has = tracks.length > 0;
+  document.getElementById('lbl2').style.display     = has ? 'flex'  : 'none';
+  document.getElementById('ord-sec').style.display  = has ? 'block' : 'none';
+  document.getElementById('proc-sec').style.display = has ? 'block' : 'none';
+}
+
+// ────────────────────────────────────────
+//  RENDER TRACKS
+// ────────────────────────────────────────
+function renderTracks() {
+  const container = document.getElementById('tracks');
+  container.innerHTML = '';
+
+  tracks.forEach((t, i) => {
+    // Deterministic fake waveform
+    const bars = Array.from({ length: 80 }, (_, j) => {
+      const hh = 8 + Math.abs(Math.sin(j * 0.41 + (t.name.charCodeAt(j % Math.max(1, t.name.length)) || 5) * 0.09) * 80);
+      return `<span style="height:${hh.toFixed(0)}%;background:var(--border2)"></span>`;
+    }).join('');
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.id = t.id;
+
+    card.innerHTML = `
+      <div class="card-top">
+        <div class="tnum">${String(i + 1).padStart(2, '0')}</div>
+        <div class="tinfo">
+          <div class="tname" title="${esc(t.name)}">${esc(t.name)}</div>
+          <div class="tmeta" id="meta-${t.id}">${t.loading ? 'Loading…' : fmtSec(t.duration) + ' total · ' + esc(t.file.name)}</div>
+        </div>
+        <div class="nbadge ${t.normalize ? 'on' : ''}" id="nb-${t.id}">NORM ${t.normalize ? 'ON' : 'OFF'}</div>
+        <button class="rm-btn" onclick="removeTrack('${t.id}')" title="Remove">✕</button>
+      </div>
+
+      <div class="card-trim">
+        <!--
+          .tl-scene is overflow:visible so the handles (which extend above/below) are visible.
+          .tl-track is overflow:hidden so the waveform/masks are clipped to the bar.
+          The two .tl-h handles are children of .tl-scene, NOT of .tl-track.
+        -->
+        <div class="tl-scene" id="scene-${t.id}">
+          <div class="tl-track" id="track-${t.id}">
+            <div class="tl-wave">${bars}</div>
+            <div class="tl-ml"  id="ml-${t.id}"></div>
+            <div class="tl-sel" id="sl-${t.id}"></div>
+            <div class="tl-mr"  id="mr-${t.id}"></div>
+          </div>
+          <div class="tl-h" id="hl-${t.id}"></div>
+          <div class="tl-h" id="hr-${t.id}"></div>
+        </div>
+
+        <div class="time-row">
+          <span class="tlabel">START</span>
+          <input class="tinput" id="si-${t.id}"
+            value="${fmtSec(t.startSec)}"
+            onkeydown="if(event.key==='Enter'){applyInput('${t.id}','start',this.value);this.blur();}"
+            onblur="applyInput('${t.id}','start',this.value)">
+          <span class="tsep">→</span>
+          <span class="tlabel">END</span>
+          <input class="tinput" id="ei-${t.id}"
+            value="${fmtSec(t.endSec)}"
+            onkeydown="if(event.key==='Enter'){applyInput('${t.id}','end',this.value);this.blur();}"
+            onblur="applyInput('${t.id}','end',this.value)">
+          <span class="tdur">Clip: <strong id="cd-${t.id}">${fmtSec(t.endSec - t.startSec)}</strong></span>
+        </div>
+      </div>
+
+      <div class="norm-row">
+        <label class="tog">
+          <input type="checkbox" ${t.normalize ? 'checked' : ''} onchange="toggleNorm('${t.id}', this.checked)">
+          <span class="tog-sl"></span>
+        </label>
+        <span>Volume normalisation <span style="color:var(--muted);font-family:var(--mono);font-size:.63rem">(peak + RMS levelling)</span></span>
+      </div>
+
+      <div class="play-row" id="prow-${t.id}">
+        <button class="btn-play" id="pbtn-${t.id}" onclick="togglePlay('${t.id}')" title="Play/pause trim preview">▶</button>
+        <div class="play-bar-wrap" id="pbar-${t.id}" onclick="scrubClick('${t.id}', event)">
+          <div class="play-bar-fill" id="pfill-${t.id}"></div>
+        </div>
+        <span class="play-time" id="ptime-${t.id}">${fmtSec(t.startSec)} / ${fmtSec(t.endSec)}</span>
+      </div>
+    `;
+
+    container.appendChild(card);
+    updateTL(t.id);
+    setupDrag(t.id);
+  });
+}
+
+// ────────────────────────────────────────
+//  TIMELINE: sync visual state → track data
+// ────────────────────────────────────────
+function updateTL(id) {
+  const t = tracks.find(x => x.id === id);
+  if (!t) return;
+
+  const dur = t.duration > 0 ? t.duration : 1;
+  const pS  = t.startSec / dur;           // 0..1
+  const pE  = t.endSec   / dur;           // 0..1
+
+  // Waveform masks
+  const ml  = document.getElementById('ml-' + id);
+  const mr  = document.getElementById('mr-' + id);
+  const sel = document.getElementById('sl-' + id);
+  if (ml)  ml.style.width  = (pS * 100).toFixed(3) + '%';
+  if (mr)  mr.style.width  = ((1 - pE) * 100).toFixed(3) + '%';
+  if (sel) {
+    sel.style.left  = (pS * 100).toFixed(3) + '%';
+    sel.style.right = ((1 - pE) * 100).toFixed(3) + '%';
+  }
+
+  // Handle positions — use left:% on .tl-scene coordinate space
+  // Both handles use margin-left:-8px (CSS) to centre on their left value.
+  const hl = document.getElementById('hl-' + id);
+  const hr = document.getElementById('hr-' + id);
+  if (hl) hl.style.left = (pS * 100).toFixed(3) + '%';
+  if (hr) hr.style.left = (pE * 100).toFixed(3) + '%';
+
+  // Text inputs (don't overwrite if the user is actively typing in them)
+  const si = document.getElementById('si-' + id);
+  const ei = document.getElementById('ei-' + id);
+  const cd = document.getElementById('cd-' + id);
+  if (si && document.activeElement !== si) si.value = fmtSec(t.startSec);
+  if (ei && document.activeElement !== ei) ei.value = fmtSec(t.endSec);
+  if (cd) cd.textContent = fmtSec(Math.max(0, t.endSec - t.startSec));
+
+  // Update play-time label to reflect new trim range
+  const pt = document.getElementById('ptime-' + id);
+  if (pt) pt.textContent = fmtSec(t.startSec) + ' / ' + fmtSec(t.endSec);
+
+  updateOrderItem(id);
+}
+
+// ────────────────────────────────────────
+//  TIMELINE: drag
+// ────────────────────────────────────────
+function setupDrag(id) {
+  const scene = document.getElementById('scene-' + id);
+  const track = document.getElementById('track-' + id);
+  const hl    = document.getElementById('hl-' + id);
+  const hr    = document.getElementById('hr-' + id);
+  if (!scene || !track || !hl || !hr) return;
+
+  let dragging = null; // 'start' | 'end'
+
+  // Convert window X coordinate → seconds using the track bar's bounding rect
+  function xToSec(clientX) {
+    const t    = tracks.find(x => x.id === id);
+    const rect = track.getBoundingClientRect();   // use .tl-track (the visible bar)
+    const pct  = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return pct * (t ? t.duration : 1);
+  }
+
+  function applyDrag(clientX) {
+    const t = tracks.find(x => x.id === id);
+    if (!t || !t.duration) return;
+    const sec = xToSec(clientX);
+    if (dragging === 'start') {
+      t.startSec = Math.max(0, Math.min(sec, t.endSec - 0.5));
+    } else {
+      t.endSec = Math.min(t.duration, Math.max(sec, t.startSec + 0.5));
+    }
+    updateTL(id);
+    updateProcBar();
+  }
+
+  function onMove(e) {
+    if (!dragging) return;
+    applyDrag(e.touches ? e.touches[0].clientX : e.clientX);
+    e.preventDefault();
+  }
+
+  function onUp() {
+    if (dragging) {
+      hl.classList.remove('active');
+      hr.classList.remove('active');
+      dragging = null;
+    }
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup',   onUp);
+    window.removeEventListener('touchmove', onMove);
+    window.removeEventListener('touchend',  onUp);
+  }
+
+  function startDrag(which, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    dragging = which;
+    (which === 'start' ? hl : hr).classList.add('active');
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup',   onUp);
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend',  onUp);
+  }
+
+  // Handle drag start
+  hl.addEventListener('mousedown',  e => startDrag('start', e));
+  hl.addEventListener('touchstart', e => startDrag('start', e), { passive: false });
+  hr.addEventListener('mousedown',  e => startDrag('end', e));
+  hr.addEventListener('touchstart', e => startDrag('end', e), { passive: false });
+
+  // Click on track bar → snap nearest handle to click position, then drag
+  track.addEventListener('mousedown', e => {
+    if (e.target === hl || e.target === hr) return;
+    const t = tracks.find(x => x.id === id);
+    if (!t || !t.duration) return;
+    const sec  = xToSec(e.clientX);
+    const dS   = Math.abs(sec - t.startSec);
+    const dE   = Math.abs(sec - t.endSec);
+    const which = dS <= dE ? 'start' : 'end';
+    if (which === 'start') t.startSec = Math.max(0, Math.min(sec, t.endSec - 0.5));
+    else                   t.endSec   = Math.min(t.duration, Math.max(sec, t.startSec + 0.5));
+    updateTL(id);
+    startDrag(which, e);
+  });
+}
+
+// ────────────────────────────────────────
+//  INPUT BOX → apply
+// ────────────────────────────────────────
+function applyInput(id, which, val) {
+  const t = tracks.find(x => x.id === id);
+  if (!t || !t.duration) return;
+  const sec = parseSec(val);
+  if (sec === null) { updateTL(id); return; }   // bad input → revert
+  const clamped = Math.max(0, Math.min(sec, t.duration));
+  if (which === 'start') t.startSec = Math.min(clamped, t.endSec - 0.5);
+  else                   t.endSec   = Math.max(clamped, t.startSec + 0.5);
+  updateTL(id);
+  updateProcBar();
+}
+
+function toggleNorm(id, val) {
+  const t = tracks.find(x => x.id === id);
+  if (t) t.normalize = val;
+  const nb = document.getElementById('nb-' + id);
+  if (nb) { nb.textContent = 'NORM ' + (val ? 'ON' : 'OFF'); nb.className = 'nbadge' + (val ? ' on' : ''); }
+}
+
+function removeTrack(id) {
+  stopPlay(id);
+  tracks   = tracks.filter(t => t.id !== id);
+  orderIds = orderIds.filter(x => x !== id);
+  renderAll();
+}
+
+// ────────────────────────────────────────
+//  PLAYBACK ENGINE  (Web Audio API — works in sandboxed iframes)
+//  Uses AudioBufferSourceNode, not <audio> element, so no MediaError.
+// ────────────────────────────────────────
+
+// Shared AudioContext for playback (created once, reused)
+let playCtx = null;
+function getPlayCtx() {
+  if (!playCtx || playCtx.state === 'closed') {
+    playCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (playCtx.state === 'suspended') playCtx.resume();
+  return playCtx;
+}
+
+// Cache decoded AudioBuffers so we don't re-decode on every play press
+const decodedCache = {};   // id → AudioBuffer
+
+// Active player state per track id
+const players = {};  // id → { source, startedAt, offsetSec, rafId, clipLen }
+
+async function togglePlay(id) {
+  const t = tracks.find(x => x.id === id);
+  if (!t || !t.duration) return;
+
+  // Already playing → stop
+  if (players[id]) { stopPlay(id); return; }
+
+  // Stop any other playing track
+  Object.keys(players).forEach(pid => stopPlay(pid));
+
+  // Show loading state on button
+  const btn = document.getElementById('pbtn-' + id);
+  if (btn) { btn.textContent = '…'; btn.disabled = true; }
+
+  try {
+    const ctx = getPlayCtx();
+
+    // Decode once and cache
+    if (!decodedCache[id]) {
+      const ab  = await t.file.arrayBuffer();
+      decodedCache[id] = await ctx.decodeAudioData(ab);
+    }
+    const fullBuf = decodedCache[id];
+
+    // Slice to the trim region
+    const sr      = fullBuf.sampleRate;
+    const s0      = Math.floor(t.startSec * sr);
+    const s1      = Math.min(Math.floor(t.endSec * sr), fullBuf.length);
+    const clipLen = Math.max(0, (s1 - s0) / sr);
+    if (clipLen <= 0) { resetPlayBtn(id); return; }
+
+    const clipBuf = ctx.createBuffer(fullBuf.numberOfChannels, s1 - s0, sr);
+    for (let c = 0; c < fullBuf.numberOfChannels; c++)
+      clipBuf.copyToChannel(fullBuf.getChannelData(c).slice(s0, s1), c);
+
+    const source = ctx.createBufferSource();
+    source.buffer = clipBuf;
+    source.connect(ctx.destination);
+
+    const startedAt = ctx.currentTime;
+    players[id] = { source, startedAt, clipLen, rafId: null };
+
+    // Update UI to playing state
+    const card  = document.querySelector(`.card[data-id="${id}"]`);
+    const fill  = document.getElementById('pfill-' + id);
+    const ptime = document.getElementById('ptime-' + id);
+    if (card) card.classList.add('playing');
+    if (btn)  { btn.textContent = '■'; btn.classList.remove('loading'); btn.disabled = false; btn.classList.add('playing'); }
+
+    function tick() {
+      const p = players[id];
+      if (!p) return;
+      const elapsed = ctx.currentTime - p.startedAt;
+      const pct     = Math.min(1, elapsed / p.clipLen);
+      const curSec  = t.startSec + elapsed;
+
+      if (fill)  fill.style.width  = (pct * 100).toFixed(2) + '%';
+      if (ptime) ptime.textContent = fmtSec(Math.min(curSec, t.endSec)) + ' / ' + fmtSec(t.endSec);
+      updatePlayhead(id, Math.min(curSec, t.endSec));
+
+      if (elapsed >= p.clipLen) { stopPlay(id); return; }
+      p.rafId = requestAnimationFrame(tick);
+    }
+
+    source.onended = () => stopPlay(id);
+    source.start(0);
+    players[id].rafId = requestAnimationFrame(tick);
+
+  } catch (err) {
+    console.error('Playback error:', err);
+    resetPlayBtn(id);
+  }
+}
+
+function stopPlay(id) {
+  const p = players[id];
+  if (!p) return;
+  if (p.rafId) cancelAnimationFrame(p.rafId);
+  try { p.source.stop(); p.source.disconnect(); } catch(e) {}
+  delete players[id];
+
+  resetPlayBtn(id);
+  removePlayhead(id);
+
+  const card = document.querySelector(`.card[data-id="${id}"]`);
+  const fill = document.getElementById('pfill-' + id);
+  const ptime = document.getElementById('ptime-' + id);
+  const t = tracks.find(x => x.id === id);
+  if (card)  card.classList.remove('playing');
+  if (fill)  fill.style.width = '0%';
+  if (ptime && t) ptime.textContent = fmtSec(t.startSec) + ' / ' + fmtSec(t.endSec);
+}
+
+function resetPlayBtn(id) {
+  const btn = document.getElementById('pbtn-' + id);
+  if (btn) { btn.textContent = '▶'; btn.disabled = false; btn.classList.remove('playing'); }
+}
+
+// Scrubber click — seek by restarting from a new offset
+function scrubClick(id, e) {
+  const t = tracks.find(x => x.id === id);
+  if (!t || !t.duration) return;
+  const bar  = document.getElementById('pbar-' + id);
+  const rect = bar.getBoundingClientRect();
+  const pct  = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const seekTo = t.startSec + pct * (t.endSec - t.startSec);
+
+  if (players[id]) {
+    // Restart playback from the new position
+    stopPlay(id);
+    // Temporarily override startSec so togglePlay starts from seekTo
+    const origStart = t.startSec;
+    t.startSec = seekTo;
+    togglePlay(id).then(() => {
+      // Don't restore — let user see the new start reflected
+    });
+  } else {
+    // Not playing — just show position on scrubber
+    const fill  = document.getElementById('pfill-' + id);
+    const ptime = document.getElementById('ptime-' + id);
+    if (fill)  fill.style.width = (pct * 100).toFixed(2) + '%';
+    if (ptime) ptime.textContent = fmtSec(seekTo) + ' / ' + fmtSec(t.endSec);
+  }
+}
+
+// Animated playhead line on the waveform timeline
+function updatePlayhead(id, currentSec) {
+  const t = tracks.find(x => x.id === id);
+  if (!t || !t.duration) return;
+  let ph = document.getElementById('ph-' + id);
+  const scene = document.getElementById('scene-' + id);
+  if (!ph && scene) {
+    ph = document.createElement('div');
+    ph.id = 'ph-' + id;
+    ph.style.cssText = 'position:absolute;top:-5px;bottom:-5px;width:2px;background:#fff;opacity:.55;pointer-events:none;z-index:15;border-radius:1px;';
+    scene.appendChild(ph);
+  }
+  if (ph) {
+    const pct = currentSec / t.duration;
+    ph.style.left = (pct * 100).toFixed(3) + '%';
+    ph.style.marginLeft = '-1px';
+  }
+}
+
+function removePlayhead(id) {
+  const ph = document.getElementById('ph-' + id);
+  if (ph) ph.remove();
+}
+
+// Stop all playback when track is removed during play
+
+// ────────────────────────────────────────
+//  ORDER
+// ────────────────────────────────────────
+function renderOrder() {
+  const list = document.getElementById('order-list');
+  list.innerHTML = '';
+  orderIds.forEach((id, i) => {
+    const t = tracks.find(x => x.id === id);
+    if (!t) return;
+    const item = document.createElement('div');
+    item.className = 'oitem'; item.dataset.id = id; item.draggable = true;
+    item.innerHTML = `
+      <span class="ohandle">⠿⠿</span>
+      <span class="onum">${i + 1}</span>
+      <span class="oname">${esc(t.name)}</span>
+      <span class="orange" id="or-${id}">${fmtSec(t.startSec)} → ${fmtSec(t.endSec)}</span>
+    `;
+    item.addEventListener('dragstart', () => { dragSrc = id; item.classList.add('dragging'); });
+    item.addEventListener('dragend',   () => item.classList.remove('dragging'));
+    item.addEventListener('dragover',  e => { e.preventDefault(); item.classList.add('over'); });
+    item.addEventListener('dragleave', () => item.classList.remove('over'));
+    item.addEventListener('drop', e => {
+      e.preventDefault(); item.classList.remove('over');
+      if (dragSrc && dragSrc !== id) {
+        const from = orderIds.indexOf(dragSrc), to = orderIds.indexOf(id);
+        orderIds.splice(from, 1); orderIds.splice(to, 0, dragSrc);
+        renderOrder(); updateProcBar();
+      }
+    });
+    list.appendChild(item);
+  });
+}
+
+function updateOrderItem(id) {
+  const t  = tracks.find(x => x.id === id);
+  const el = document.getElementById('or-' + id);
+  if (t && el) el.textContent = fmtSec(t.startSec) + ' → ' + fmtSec(t.endSec);
+}
+
+// ────────────────────────────────────────
+//  PROCESS BAR
+// ────────────────────────────────────────
+function updateProcBar() {
+  const btn = document.getElementById('btn-go');
+  const sub = document.getElementById('proc-sub');
+  const ready = tracks.filter(t => !t.loading && t.duration > 0);
+  if (!ready.length) { btn.disabled = true; sub.textContent = 'Add tracks above to begin'; return; }
+  const total = ready.reduce((s, t) => s + (t.endSec - t.startSec), 0);
+  btn.disabled = false;
+  const names = orderIds.map(id => { const t = tracks.find(x => x.id === id); return t ? t.name.slice(0, 14) : ''; }).join(' + ');
+  sub.textContent = `${ready.length} track${ready.length > 1 ? 's' : ''} · ~${fmtSec(total)} · ${names}`;
+}
+
+// ────────────────────────────────────────
+//  AUDIO PROCESSING
+// ────────────────────────────────────────
+async function startProcessing() {
+  const btn = document.getElementById('btn-go');
+  btn.disabled = true;
+  // Stop any playing previews before processing
+  Object.keys(players).forEach(pid => stopPlay(pid));
+  document.getElementById('dl-sec').classList.remove('vis');
+  const ps = document.getElementById('prog-sec');
+  ps.classList.add('vis');
+  document.getElementById('logarea').innerHTML = '';
+  setProg(0, 'Starting…');
+
+  try {
+    const AC      = window.AudioContext || window.webkitAudioContext;
+    const ctx     = new AC({ sampleRate: 44100 });
+    const ordered = orderIds.map(id => tracks.find(t => t.id === id)).filter(t => t && !t.loading && t.duration > 0);
+    const buffers = [];
+
+    for (let i = 0; i < ordered.length; i++) {
+      const t = ordered[i];
+      addLog('spin', `Decoding "${t.name}"…`);
+      setProg(Math.round(i / ordered.length * 60), `Decoding ${i + 1}/${ordered.length}`);
+
+      const ab = await t.file.arrayBuffer();
+      let raw;
+      try { raw = await ctx.decodeAudioData(ab); }
+      catch (e) { addLog('err', `Cannot decode "${t.name}": ${e.message}`); continue; }
+
+      const sr  = raw.sampleRate;
+      const s0  = Math.floor(t.startSec * sr);
+      const s1  = Math.min(Math.floor(t.endSec * sr), raw.length);
+      const len = Math.max(0, s1 - s0);
+      if (len <= 0) { addLog('err', `Skipped "${t.name}" — zero-length clip`); continue; }
+
+      const trimmed = ctx.createBuffer(raw.numberOfChannels, len, sr);
+      for (let c = 0; c < raw.numberOfChannels; c++)
+        trimmed.copyToChannel(raw.getChannelData(c).slice(s0, s1), c);
+
+      buffers.push(t.normalize ? normalise(trimmed, ctx) : trimmed);
+      addLog('done', `✓ "${t.name}" — ${fmtSec(trimmed.duration)}`);
+    }
+
+    if (!buffers.length) throw new Error('No valid audio clips to merge.');
+
+    addLog('spin', 'Merging…');
+    setProg(72, 'Merging…');
+    const merged = mergeBuffers(buffers, ctx);
+
+    addLog('spin', 'Encoding MP3 via lame.js…');
+    setProg(82, 'Encoding…');
+    await new Promise(r => setTimeout(r, 20));  // yield to browser so log line paints
+    const blob = encodeMp3(merged);
+
+    setProg(100, 'Done!');
+    addLog('done', `✓ Complete — ${fmtSec(merged.duration)} · ${(blob.size / 1024 / 1024).toFixed(2)} MB`);
+    showDownload(blob, merged.duration);
+
+  } catch (err) {
+    addLog('err', 'Error: ' + err.message);
+    setProg(0, 'Failed');
+    console.error(err);
+  }
+  btn.disabled = false;
+}
+
+function normalise(buf, ctx) {
+  let peak = 0;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > peak) peak = Math.abs(d[i]);
+  }
+  if (peak < 0.001) return buf;
+  let rms = 0, n = 0;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) { rms += d[i] * d[i]; n++; }
+  }
+  rms = Math.sqrt(rms / n);
+  const g = Math.min(0.95 / peak, rms > 0 ? 0.12 / rms : 1);
+  const out = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const s = buf.getChannelData(c), d = out.getChannelData(c);
+    for (let i = 0; i < s.length; i++) d[i] = s[i] * g;
+  }
+  return out;
+}
+
+function mergeBuffers(buffers, ctx) {
+  const sr    = buffers[0].sampleRate;
+  const ch    = Math.max(...buffers.map(b => b.numberOfChannels));
+  const total = buffers.reduce((s, b) => s + b.length, 0);
+  const out   = ctx.createBuffer(ch, total, sr);
+  let off = 0;
+  for (const b of buffers) {
+    for (let c = 0; c < ch; c++)
+      out.copyToChannel(c < b.numberOfChannels ? b.getChannelData(c) : b.getChannelData(0), c, off);
+    off += b.length;
+  }
+  return out;
+}
+
+function encodeMp3(buffer) {
+  if (typeof lamejs === 'undefined') throw new Error('lame.js not loaded. Check internet connection.');
+  const sr  = buffer.sampleRate;
+  const ch  = buffer.numberOfChannels;
+  const enc = new lamejs.Mp3Encoder(ch > 1 ? 2 : 1, sr, 128);
+  const CHUNK = 1152;
+  const parts = [];
+
+  function f32ToI16(arr) {
+    const out = new Int16Array(arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      const s = Math.max(-1, Math.min(1, arr[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    }
+    return out;
+  }
+
+  const L = f32ToI16(buffer.getChannelData(0));
+  const R = ch > 1 ? f32ToI16(buffer.getChannelData(1)) : L;
+
+  for (let i = 0; i < L.length; i += CHUNK) {
+    const lc = L.subarray(i, i + CHUNK);
+    const rc = R.subarray(i, i + CHUNK);
+    const encoded = ch > 1 ? enc.encodeBuffer(lc, rc) : enc.encodeBuffer(lc);
+    if (encoded.length > 0) parts.push(new Int8Array(encoded));
+  }
+  const tail = enc.flush();
+  if (tail.length > 0) parts.push(new Int8Array(tail));
+
+  return new Blob(parts, { type: 'audio/mpeg' });
+}
+
+// ────────────────────────────────────────
+//  DOWNLOAD
+// ────────────────────────────────────────
+function showDownload(blob, duration) {
+  const link = document.getElementById('dl-link');
+  link.href = URL.createObjectURL(blob);
+
+  // Set initial filename
+  const nameEl = document.getElementById('dl-name');
+  const getFilename = () => (nameEl.value.trim() || 'audiosplice_mix').replace(/\.mp3$/i, '') + '.mp3';
+  link.download = getFilename();
+
+  // Live update download attribute as user types
+  nameEl.oninput = () => { link.download = getFilename(); };
+
+  document.getElementById('dl-meta').textContent =
+    `${(blob.size / 1024 / 1024).toFixed(2)} MB · ${fmtSec(duration)} · MP3 128kbps · ${tracks.length} track${tracks.length > 1 ? 's' : ''} merged`;
+  const sec = document.getElementById('dl-sec');
+  sec.classList.add('vis');
+  sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ────────────────────────────────────────
+//  PROGRESS HELPERS
+// ────────────────────────────────────────
+function setProg(pct, label) {
+  document.getElementById('pb').style.width      = pct + '%';
+  document.getElementById('pb-step').textContent = label;
+  document.getElementById('pb-pct').textContent  = Math.round(pct) + '%';
+}
+function addLog(type, msg) {
+  const area  = document.getElementById('logarea');
+  const icons = { spin: '◌', done: '●', err: '✕' };
+  const d = document.createElement('div');
+  d.className = 'll';
+  d.innerHTML = `<span class="ld ${type}">${icons[type] || '·'}</span><span>${msg}</span>`;
+  area.appendChild(d);
+  area.scrollTop = area.scrollHeight;
+}
+</script>
+</body>
+</html>
